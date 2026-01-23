@@ -9,6 +9,12 @@ A small web app that mimics Windows Explorer behavior:
 - Backend: Go (REST API)
 - Frontend: Vue 3 (Composition API)
 
+## Screenshot
+
+> Put your screenshot file at `docs/screenshots/app.png` and it will render here.
+
+![Windows Explorer UI](docs/screenshots/app.png)
+
 ## Quick start
 
 ### 1) Start PostgreSQL (no Docker)

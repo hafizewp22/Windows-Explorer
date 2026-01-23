@@ -23,7 +23,7 @@ import {
 import FolderTree from './components/FolderTree.vue'
 import ContextMenu, { type ContextMenuItem } from './components/ContextMenu.vue'
 import Dialog from './components/Dialog.vue'
-import { fileTypeIcon } from './fileTypeIcon'
+import FileIcon from './components/FileIcon.vue'
 
 const tree = ref<FolderNode[]>([])
 const loadingTree = ref(false)
@@ -71,21 +71,44 @@ const viewerOpen = ref(false)
 const viewerTitle = ref('')
 const viewerMime = ref('')
 const viewerDataUrl = ref<string | null>(null)
+const viewerFileId = ref<number | null>(null)
+
+function guessMimeFromExt(ext: string): string {
+  switch (ext) {
+    case 'mp4':
+      return 'video/mp4'
+    case 'webm':
+      return 'video/webm'
+    case 'mov':
+      return 'video/quicktime'
+    case 'mp3':
+      return 'audio/mpeg'
+    case 'wav':
+      return 'audio/wav'
+    case 'ogg':
+      return 'audio/ogg'
+    case 'm4a':
+      return 'audio/mp4'
+    default:
+      return 'application/octet-stream'
+  }
+}
 
 type DialogState =
   | { open: false }
   | {
-      open: true
-      mode: 'confirm' | 'prompt'
-      title: string
-      message?: string
-      okText?: string
-      cancelText?: string
-      danger?: boolean
-      initialValue?: string
-      placeholder?: string
-      resolve: (value: any) => void
-    }
+    open: true
+    mode: 'confirm' | 'prompt'
+    title: string
+    message?: string
+    okText?: string
+    cancelText?: string
+    danger?: boolean
+    initialValue?: string
+    placeholder?: string
+    suffix?: string
+    resolve: (value: any) => void
+  }
 
 const dialog = ref<DialogState>({ open: false })
 
@@ -104,7 +127,11 @@ function confirmDialog(title: string, message: string, opts?: { okText?: string;
   })
 }
 
-function promptDialog(title: string, initialValue: string, opts?: { okText?: string; placeholder?: string }) {
+function promptDialog(
+  title: string,
+  initialValue: string,
+  opts?: { okText?: string; placeholder?: string; suffix?: string }
+) {
   return new Promise<string | null>((resolve) => {
     dialog.value = {
       open: true,
@@ -115,9 +142,16 @@ function promptDialog(title: string, initialValue: string, opts?: { okText?: str
       cancelText: 'Cancel',
       initialValue,
       placeholder: opts?.placeholder,
+      suffix: opts?.suffix,
       resolve
     }
   })
+}
+
+function splitFileName(name: string): { base: string; ext: string } {
+  const i = name.lastIndexOf('.')
+  if (i <= 0 || i === name.length - 1) return { base: name, ext: '' }
+  return { base: name.slice(0, i), ext: name.slice(i) }
 }
 
 function onDialogOk(value?: string) {
@@ -141,6 +175,31 @@ const searchLoading = ref(false)
 const searchError = ref<string | null>(null)
 const searchResults = ref<SearchResponse | null>(null)
 const searchInputEl = ref<HTMLInputElement | null>(null)
+
+const addressInputEl = ref<HTMLInputElement | null>(null)
+const addressEditing = ref(false)
+const addressPath = ref('')
+
+type ViewMode = 'tiles' | 'content' | 'details'
+const viewMode = ref<ViewMode>('content')
+
+type FileTypeFilter = 'all' | 'word' | 'excel' | 'powerpoint' | 'images' | 'videos' | 'pdf'
+const fileTypeFilter = ref<FileTypeFilter>('all')
+
+const showDetailsPane = ref(false)
+const showPreviewPane = ref(false)
+
+type ThemeMode = 'night' | 'light'
+const themeMode = ref<ThemeMode>('night')
+
+const selectedFile = ref<FileItem | null>(null)
+const previewLoading = ref(false)
+const previewError = ref<string | null>(null)
+const previewMime = ref('')
+const previewDataUrl = ref<string | null>(null)
+
+const uploadInputEl = ref<HTMLInputElement | null>(null)
+const uploadLabel = ref('No file chosen')
 
 let searchTimer: number | null = null
 
@@ -177,6 +236,158 @@ const breadcrumbs = computed(() => {
   return findFolderPath(tree.value, selectedId.value) ?? []
 })
 
+const selectedFolderPathText = computed(() => {
+  if (selectedId.value === null) return ''
+  return breadcrumbsToPath(breadcrumbs.value)
+})
+
+const selectedFolderCounts = computed(() => {
+  const folderCount = (children.value?.folders ?? []).length
+  const fileCount = (children.value?.files ?? []).length
+  return { folderCount, fileCount }
+})
+
+function breadcrumbsToPath(crumbs: Array<{ id: number; name: string }>) {
+  if (!crumbs.length) return 'Home'
+  return crumbs.map((c) => c.name).join('\\')
+}
+
+function normalizeSeg(s: string) {
+  return s.trim().replace(/^"|"$/g, '').trim().toLowerCase()
+}
+
+function parsePathSegments(input: string) {
+  const raw = input.trim()
+  if (!raw) return []
+  const cleaned = raw.replace(/^home\\?/i, '')
+  return cleaned
+    .split(/[\\/]+/g)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+function findFolderIdByPath(nodes: FolderNode[], segments: string[]) {
+  if (!segments.length) return null
+  let currentNodes = nodes
+  let currentId: number | null = null
+  for (const seg of segments) {
+    const want = normalizeSeg(seg)
+    const match = currentNodes.find((n) => normalizeSeg(n.name) === want)
+    if (!match) return null
+    currentId = match.id
+    currentNodes = match.children ?? []
+  }
+  return currentId
+}
+
+async function navigateToPath(input: string) {
+  const segments = parsePathSegments(input)
+  if (!segments.length) return
+  const id = findFolderIdByPath(tree.value, segments)
+  if (id === null) {
+    childrenError.value = `Path not found: ${input}`
+    return
+  }
+  await selectFolder(id)
+}
+
+function folderPathForUrlFromId(id: number) {
+  const crumbs = findFolderPath(tree.value, id) ?? []
+  return crumbs.map((c) => c.name).join('/')
+}
+
+function replaceUrlQuery(params: { folderId?: number | null; fileName?: string | null }) {
+  const url = new URL(window.location.href)
+  if (params.folderId === null) url.searchParams.delete('folder')
+  else if (typeof params.folderId === 'number') url.searchParams.set('folder', folderPathForUrlFromId(params.folderId))
+
+  if (!params.fileName) url.searchParams.delete('file')
+  else url.searchParams.set('file', params.fileName)
+
+  const qs = url.searchParams.toString()
+  const next = `${url.pathname}${qs ? `?${qs}` : ''}${url.hash}`
+  window.history.replaceState({}, '', next)
+}
+
+async function openFileInCurrentFolderByName(name: string) {
+  const files = children.value?.files ?? []
+  const target = files.find((f) => f.name.toLowerCase() === name.toLowerCase())
+  if (!target) {
+    childrenError.value = `File not found in this folder: ${name}`
+    return
+  }
+  selectFile(target)
+  await onView(target)
+}
+
+async function applyUrlSelectionFromQuery() {
+  const url = new URL(window.location.href)
+  const rawFolder = (url.searchParams.get('folder') ?? '').replace(/\+/g, ' ').trim()
+  const rawFile = (url.searchParams.get('file') ?? '').replace(/\+/g, ' ').trim()
+
+  if (!rawFolder && !rawFile) return
+
+  let folderPath = rawFolder
+  let fileName: string | null = rawFile || null
+
+  // Support: ?file=sub\path\name.ext (relative to ?folder)
+  if (fileName) {
+    const fileSegs = parsePathSegments(fileName)
+    if (fileSegs.length > 1) {
+      folderPath = [folderPath, ...fileSegs.slice(0, -1)].filter(Boolean).join('\\')
+      fileName = fileSegs[fileSegs.length - 1]
+    }
+  } else if (folderPath) {
+    // Support: ?folder=.../hallo.pdf (treat last segment as file when it looks like one)
+    const segs = parsePathSegments(folderPath)
+    if (segs.length > 1) {
+      const last = segs[segs.length - 1]
+      if (last.includes('.')) {
+        const folderSegs = segs.slice(0, -1)
+        const folderId = findFolderIdByPath(tree.value, folderSegs)
+        if (folderId !== null) {
+          await selectFolder(folderId)
+          await openFileInCurrentFolderByName(last)
+          return
+        }
+      }
+    }
+  }
+
+  if (folderPath) {
+    await navigateToPath(folderPath)
+  }
+
+  if (fileName) {
+    await openFileInCurrentFolderByName(fileName)
+  }
+}
+
+function applyTheme(mode: ThemeMode) {
+  themeMode.value = mode
+  document.documentElement.dataset.theme = mode
+  try {
+    localStorage.setItem('theme', mode)
+  } catch {
+    // ignore
+  }
+}
+
+function toggleTheme() {
+  applyTheme(themeMode.value === 'night' ? 'light' : 'night')
+}
+
+function beginEditAddress() {
+  addressEditing.value = true
+  addressPath.value = breadcrumbsToPath(breadcrumbs.value)
+  requestAnimationFrame(() => addressInputEl.value?.focus())
+}
+
+function endEditAddress(reset = true) {
+  addressEditing.value = false
+  if (reset) addressPath.value = breadcrumbsToPath(breadcrumbs.value)
+}
+
 function toggleOpen(id: number) {
   const s = new Set(openIds.value)
   if (s.has(id)) s.delete(id)
@@ -186,6 +397,11 @@ function toggleOpen(id: number) {
 
 async function selectFolder(id: number) {
   selectedId.value = id
+  selectedFile.value = null
+  previewError.value = null
+  previewMime.value = ''
+  previewDataUrl.value = null
+  if (tree.value.length) replaceUrlQuery({ folderId: id, fileName: null })
   children.value = null
   childrenError.value = null
   loadingChildren.value = true
@@ -197,6 +413,14 @@ async function selectFolder(id: number) {
     loadingChildren.value = false
   }
 }
+
+watch(
+  () => breadcrumbs.value,
+  (crumbs) => {
+    if (!addressEditing.value) addressPath.value = breadcrumbsToPath(crumbs)
+  },
+  { deep: true }
+)
 
 async function refreshTree() {
   loadingTree.value = true
@@ -215,6 +439,8 @@ async function onUploadChange(e: Event) {
   const f = input.files?.[0]
   if (!f || selectedId.value === null) return
 
+  uploadLabel.value = f.name
+
   childrenError.value = null
   try {
     await uploadFile(selectedId.value, f)
@@ -223,7 +449,12 @@ async function onUploadChange(e: Event) {
     childrenError.value = err?.message ?? String(err)
   } finally {
     input.value = ''
+    uploadLabel.value = 'No file chosen'
   }
+}
+
+function triggerUploadPick() {
+  uploadInputEl.value?.click()
 }
 
 function onCopy(file: FileItem) {
@@ -257,11 +488,21 @@ async function onPaste() {
 }
 
 async function onRename(file: FileItem) {
-  const next = await promptDialog('Rename file', file.name, { okText: 'Rename' })
-  if (!next || next.trim() === file.name) return
+  const { base, ext } = splitFileName(file.name)
+  const nextBase = await promptDialog('Rename file', base, { okText: 'Rename', placeholder: 'File name', suffix: ext })
+  if (!nextBase) return
+
+  let cleanedBase = nextBase.trim()
+  if (ext && cleanedBase.toLowerCase().endsWith(ext.toLowerCase())) {
+    cleanedBase = cleanedBase.slice(0, -ext.length).trimEnd()
+  }
+  if (!cleanedBase) return
+
+  const nextName = ext ? `${cleanedBase}${ext}` : cleanedBase
+  if (nextName === file.name) return
   childrenError.value = null
   try {
-    await renameFile(file.id, next.trim())
+    await renameFile(file.id, nextName)
     if (selectedId.value !== null) await selectFolder(selectedId.value)
   } catch (err: any) {
     childrenError.value = err?.message ?? String(err)
@@ -274,11 +515,68 @@ async function onDeleteFile(file: FileItem) {
   childrenError.value = null
   try {
     await deleteFile(file.id)
+    if (selectedFile.value?.id === file.id) selectedFile.value = null
     if (selectedId.value !== null) await selectFolder(selectedId.value)
   } catch (err: any) {
     childrenError.value = err?.message ?? String(err)
   }
 }
+
+function fileExt(name: string) {
+  const i = name.lastIndexOf('.')
+  return i >= 0 ? name.slice(i + 1).toLowerCase() : ''
+}
+
+function matchesFileTypeFilter(file: Pick<FileItem, 'name' | 'mimeType'>) {
+  const f = fileTypeFilter.value
+  if (f === 'all') return true
+
+  const ext = fileExt(file.name)
+  const mime = (file.mimeType ?? '').toLowerCase()
+
+  if (f === 'images') return mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext)
+  if (f === 'videos') return mime.startsWith('video/') || ['mp4', 'mov', 'mkv', 'webm', 'avi'].includes(ext)
+  if (f === 'pdf') return mime.includes('pdf') || ext === 'pdf'
+  if (f === 'word') return ['doc', 'docx'].includes(ext)
+  if (f === 'excel') return ['xls', 'xlsx', 'csv'].includes(ext)
+  if (f === 'powerpoint') return ['ppt', 'pptx'].includes(ext)
+  return true
+}
+
+const visibleChildrenFiles = computed(() => (children.value?.files ?? []).filter((f) => matchesFileTypeFilter(f)))
+const visibleSearchFiles = computed(() => (searchResults.value?.files ?? []).filter((f) => matchesFileTypeFilter(f as any)))
+
+function selectFile(file: FileItem) {
+  selectedFile.value = file
+}
+
+watch(
+  () => [selectedFile.value?.id, showPreviewPane.value] as const,
+  async () => {
+    if (!showPreviewPane.value || !selectedFile.value) {
+      previewLoading.value = false
+      previewError.value = null
+      previewMime.value = ''
+      previewDataUrl.value = null
+      return
+    }
+
+    previewLoading.value = true
+    previewError.value = null
+    previewMime.value = selectedFile.value.mimeType ?? 'application/octet-stream'
+    previewDataUrl.value = null
+    try {
+      const resp = await fetchFileBase64(selectedFile.value.id)
+      previewMime.value = resp.mimeType
+      previewDataUrl.value = `data:${resp.mimeType};base64,${resp.base64}`
+    } catch (e: any) {
+      previewError.value = e?.message ?? String(e)
+      previewDataUrl.value = null
+    } finally {
+      previewLoading.value = false
+    }
+  }
+)
 
 async function onRenameFolderAction(folderId: number, currentName?: string) {
   const next = await promptDialog('Rename folder', currentName ?? '', { okText: 'Rename' })
@@ -350,13 +648,44 @@ async function onView(file: FileItem) {
   viewerTitle.value = file.name
   viewerMime.value = file.mimeType || 'application/octet-stream'
   viewerDataUrl.value = null
+  viewerFileId.value = file.id
+  if (selectedId.value !== null && tree.value.length) replaceUrlQuery({ folderId: selectedId.value, fileName: file.name })
+
+  const lower = file.name.toLowerCase()
+  const ext = lower.includes('.') ? lower.split('.').pop() ?? '' : ''
+  const mime = (file.mimeType ?? '').toLowerCase()
+  const isVideo = mime.startsWith('video/') || ['mp4', 'mkv', 'avi', 'mov', 'webm'].includes(ext)
+  const isAudio = mime.startsWith('audio/') || ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg'].includes(ext)
+  const isOffice =
+    ['doc', 'docx', 'docm', 'xls', 'xlsx', 'xlsm', 'ppt', 'pptx', 'pptm'].includes(ext) ||
+    mime.includes('officedocument') ||
+    mime.includes('msword') ||
+    mime.includes('ms-excel') ||
+    mime.includes('ms-powerpoint')
+
+  // Media: stream directly from download endpoint (avoids huge base64 strings).
+  if (isVideo || isAudio) {
+    if (!mime.startsWith('video/') && !mime.startsWith('audio/')) {
+      viewerMime.value = guessMimeFromExt(ext)
+    }
+    viewerDataUrl.value = downloadUrl(file.id)
+    return
+  }
+
+  // Office: web preview is not supported without server-side conversion.
+  if (isOffice) {
+    viewerDataUrl.value = ''
+    return
+  }
+
+  // Default: use base64 for images/pdf/small types.
   try {
     const resp = await fetchFileBase64(file.id)
     viewerMime.value = resp.mimeType
     viewerDataUrl.value = `data:${resp.mimeType};base64,${resp.base64}`
   } catch {
     viewerTitle.value = `Failed to load: ${file.name}`
-    viewerDataUrl.value = null
+    viewerDataUrl.value = ''
   }
 }
 
@@ -365,6 +694,21 @@ function closeViewer() {
   viewerTitle.value = ''
   viewerMime.value = ''
   viewerDataUrl.value = null
+  viewerFileId.value = null
+  if (selectedId.value !== null && tree.value.length) replaceUrlQuery({ folderId: selectedId.value, fileName: null })
+}
+
+function openUrl(url: string) {
+  const w = window.open(url, '_blank', 'noopener,noreferrer')
+  if (!w) window.location.href = url
+}
+
+function onFileRowClick(file: FileItem) {
+  if (selectedFile.value?.id === file.id) {
+    void onView(file)
+    return
+  }
+  selectFile(file)
 }
 
 async function runSearch() {
@@ -394,7 +738,18 @@ async function runSearch() {
 }
 
 onMounted(async () => {
+  const saved = (() => {
+    try {
+      return localStorage.getItem('theme')
+    } catch {
+      return null
+    }
+  })()
+  if (saved === 'light' || saved === 'night') applyTheme(saved)
+  else applyTheme(window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'night')
+
   await refreshTree()
+  await applyUrlSelectionFromQuery()
 })
 
 watch(
@@ -411,6 +766,10 @@ function onGlobalKeydown(e: KeyboardEvent) {
   if (e.ctrlKey && (e.key === 'f' || e.key === 'F')) {
     e.preventDefault()
     searchInputEl.value?.focus()
+  }
+  if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) {
+    e.preventDefault()
+    beginEditAddress()
   }
   if (e.key === 'Escape') closeMenu()
 }
@@ -434,6 +793,15 @@ function buildFolderMenuItems(folder: { id: number; name?: string }): ContextMen
     {
       label: 'New folder',
       onClick: () => onCreateFolderAt(folder.id)
+    },
+    { type: 'separator' },
+    {
+      label: 'Move up',
+      onClick: () => onReorderFolder(folder.id, 'up')
+    },
+    {
+      label: 'Move down',
+      onClick: () => onReorderFolder(folder.id, 'down')
     },
     {
       label: clipboard.value ? 'Paste' : 'Paste',
@@ -534,6 +902,58 @@ function openContentBlankMenu(e: MouseEvent) {
 
   openMenuAt(e.clientX, e.clientY, items)
 }
+
+function openViewMenu(e: MouseEvent) {
+  const mk = (mode: ViewMode, label: string): ContextMenuItem => ({
+    label: `${viewMode.value === mode ? '• ' : ''}${label}`,
+    onClick: () => {
+      viewMode.value = mode
+    }
+  })
+
+  const chk = (checked: boolean, label: string, onClick: () => void): ContextMenuItem => ({
+    label: `${checked ? '• ' : ''}${label}`,
+    onClick
+  })
+
+  const items: ContextMenuItem[] = [
+    mk('tiles', 'Tiles'),
+    mk('content', 'Content'),
+    mk('details', 'Details'),
+    { type: 'separator' },
+    chk(showDetailsPane.value, 'Details pane', () => {
+      showDetailsPane.value = !showDetailsPane.value
+    }),
+    chk(showPreviewPane.value, 'Preview pane', () => {
+      showPreviewPane.value = !showPreviewPane.value
+    })
+  ]
+  const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect?.()
+  if (rect) openMenuAt(rect.left, rect.bottom + 8, items)
+  else openMenuAt(e.clientX, e.clientY, items)
+}
+
+function openFilterMenu(e: MouseEvent) {
+  const mk = (t: FileTypeFilter, label: string): ContextMenuItem => ({
+    label: `${fileTypeFilter.value === t ? '• ' : ''}${label}`,
+    onClick: () => {
+      fileTypeFilter.value = t
+    }
+  })
+  const items: ContextMenuItem[] = [
+    mk('all', 'All File Types'),
+    { type: 'separator' },
+    mk('word', 'Word'),
+    mk('excel', 'Excel'),
+    mk('powerpoint', 'PowerPoint'),
+    mk('images', 'Images'),
+    mk('videos', 'Videos'),
+    mk('pdf', 'PDF')
+  ]
+  const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect?.()
+  if (rect) openMenuAt(rect.left, rect.bottom + 8, items)
+  else openMenuAt(e.clientX, e.clientY, items)
+}
 </script>
 
 <template>
@@ -547,49 +967,51 @@ function openContentBlankMenu(e: MouseEvent) {
           <button class="cmdBtn" :disabled="!clipboard || selectedId === null" @click="onPaste" title="Paste">
             Paste
           </button>
-          <button
-            class="cmdBtn"
-            :disabled="selectedId === null"
-            @click="selectedId !== null && selectFolder(selectedId)"
-            title="Refresh"
-          >
+          <button class="cmdBtn" :disabled="selectedId === null"
+            @click="selectedId !== null && selectFolder(selectedId)" title="Refresh">
             Refresh
           </button>
         </div>
 
         <div class="cmdDivider" />
 
-        <div class="crumbs" :class="{ muted: breadcrumbs.length === 0 }">
+        <div class="cmdGroup">
+          <button class="cmdBtn" type="button" @click="openViewMenu">View</button>
+          <button class="cmdBtn" type="button" @click="openFilterMenu">Filter</button>
+          <button class="cmdBtn" type="button" @click="toggleTheme"
+            :title="themeMode === 'night' ? 'Switch to Light' : 'Switch to Night'">
+            Theme: {{ themeMode === 'night' ? 'Night' : 'Light' }}
+          </button>
+        </div>
+
+        <div class="crumbs" :class="{ muted: breadcrumbs.length === 0, editing: addressEditing }">
           <span v-if="breadcrumbs.length === 0" class="crumbStatic">Home</span>
           <template v-else>
-            <button
-              v-for="(c, idx) in breadcrumbs"
-              :key="c.id"
-              class="crumb"
-              type="button"
-              @click="selectFolder(c.id)"
-            >
+            <button v-for="(c, idx) in breadcrumbs" :key="c.id" class="crumb" type="button" @click="selectFolder(c.id)">
               <span v-if="idx !== 0" class="crumbSep">›</span>
               {{ c.name }}
             </button>
           </template>
+
+          <button v-if="!addressEditing" class="addrOverlayBtn" type="button" @click="beginEditAddress"
+            title="Type a path (Ctrl+L)" />
+          <input v-else ref="addressInputEl" class="addressInput" v-model="addressPath" spellcheck="false"
+            @keydown.enter.prevent="navigateToPath(addressPath).then(() => endEditAddress(false))"
+            @keydown.esc.prevent="endEditAddress(true)" @blur="endEditAddress(true)"
+            placeholder="Type a path like C:\\Program Files" />
         </div>
 
         <div style="flex: 1" />
 
         <div class="searchWrap">
-          <input
-            ref="searchInputEl"
-            class="searchInput"
-            v-model="searchQuery"
-            placeholder="Search Home (Ctrl+F) — try: movie/horror"
-          />
+          <input ref="searchInputEl" class="searchInput" v-model="searchQuery"
+            placeholder="Search Home (Ctrl+F) — try: movie/horror" />
           <span v-if="searchLoading" class="muted" style="font-size: 12px">Searching…</span>
         </div>
       </div>
     </div>
 
-    <div class="shell">
+    <div class="shell" :class="{ hasPane: showDetailsPane || showPreviewPane }">
       <div class="panel left">
         <div class="panelTitle">Folders</div>
         <input class="input" v-model="filterText" placeholder="Search folders (optional)…" />
@@ -597,15 +1019,8 @@ function openContentBlankMenu(e: MouseEvent) {
         <div v-if="loadingTree" class="list muted">Loading tree…</div>
         <div v-else-if="treeError" class="list">Error: {{ treeError }}</div>
         <div v-else class="list">
-          <FolderTree
-            :nodes="tree"
-            :open-ids="openIds"
-            :selected-id="selectedId"
-            :filter-text="filterText"
-            @toggle="toggleOpen"
-            @select="selectFolder"
-            @context="openFolderMenuFromPayload"
-          />
+          <FolderTree :nodes="tree" :open-ids="openIds" :selected-id="selectedId" :filter-text="filterText"
+            @toggle="toggleOpen" @select="selectFolder" @context="openFolderMenuFromPayload" />
         </div>
       </div>
 
@@ -625,13 +1040,28 @@ function openContentBlankMenu(e: MouseEvent) {
             </div>
             <div style="flex: 1"></div>
             <button @click="onRenameFolderAction(selectedId, selectedFolderName ?? undefined)">Rename folder</button>
-            <button class="danger" @click="onDeleteFolderAction(selectedId, selectedFolderName ?? undefined)">Delete folder</button>
+            <button class="danger" @click="onDeleteFolderAction(selectedId, selectedFolderName ?? undefined)">Delete
+              folder</button>
           </div>
           <div class="hr" />
 
+          <div class="row" style="gap: 12px; cursor: default; padding: 0; margin-bottom: 8px">
+            <span class="muted">Path:</span>
+            <span class="muted" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">
+              {{ selectedFolderPathText }}
+            </span>
+            <div style="flex: 1"></div>
+            <span class="muted">Items:</span>
+            <span class="muted">
+              {{ selectedFolderCounts.folderCount }} folders, {{ selectedFolderCounts.fileCount }} files
+            </span>
+          </div>
+
           <div class="row" style="gap: 12px; cursor: default">
             <label class="muted">Upload:</label>
-            <input type="file" @change="onUploadChange" />
+            <input ref="uploadInputEl" class="fileInput" type="file" @change="onUploadChange" />
+            <button type="button" @click="triggerUploadPick">Choose File</button>
+            <span class="filePickName muted" :title="uploadLabel">{{ uploadLabel }}</span>
             <button @click="onCreateFolder">New folder</button>
             <button v-if="clipboard && selectedId !== null" @click="onPaste">
               Paste ({{ clipboard.mode }})
@@ -652,13 +1082,50 @@ function openContentBlankMenu(e: MouseEvent) {
 
             <div class="hr" />
             <div class="muted">Files ({{ searchResults.files.length }})</div>
-            <div v-for="fi in searchResults.files" :key="fi.id" class="row" style="gap: 10px">
-              <span class="icon">{{ fileTypeIcon(fi.name, fi.mimeType) }}</span>
-              <span>{{ fi.name }}</span>
-              <span class="muted">{{ fi.sizeBytes }} bytes</span>
-              <a :href="downloadUrl(fi.id)" style="margin-left: auto">Download</a>
-            </div>
-            <div class="hr" />
+            <template v-if="viewMode === 'tiles'">
+              <div class="fileGrid">
+                <div v-for="fi in visibleSearchFiles" :key="fi.id" class="tile" @click="selectFile(fi as any)"
+                  @dblclick="onView(fi as any)" @contextmenu.stop.prevent="openFileContextMenu($event, fi as any)">
+                  <div class="tileIcon"><FileIcon :name="fi.name" :mime-type="fi.mimeType" :size="28" /></div>
+                  <div class="tileName">{{ fi.name }}</div>
+                  <div class="tileMeta muted">{{ fi.sizeBytes }} bytes</div>
+                </div>
+              </div>
+            </template>
+            <template v-else-if="viewMode === 'details'">
+              <div class="detailsTable">
+                <div class="detailsHeader">
+                  <div>Name</div>
+                  <div style="text-align: right">Size</div>
+                  <div>Type</div>
+                </div>
+                <div v-for="fi in visibleSearchFiles" :key="fi.id" class="detailsRow"
+                  :class="{ selected: selectedFile?.id === (fi as any).id }" @click="onFileRowClick(fi as any)"
+                  @contextmenu.stop.prevent="openFileContextMenu($event, fi as any)">
+                  <div class="detailsName">
+                    <span class="icon"><FileIcon :name="fi.name" :mime-type="fi.mimeType" :size="18" /></span>
+                    <button class="nameBtn" type="button" @click.stop="selectFile(fi as any); onView(fi as any)">
+                      {{ fi.name }}
+                    </button>
+                  </div>
+                  <div class="muted" style="text-align: right">{{ fi.sizeBytes }} bytes</div>
+                  <div class="muted">{{ fi.mimeType }}</div>
+                </div>
+              </div>
+            </template>
+            <template v-else>
+              <div v-for="fi in visibleSearchFiles" :key="fi.id" class="row" style="gap: 10px"
+                :class="{ selected: selectedFile?.id === (fi as any).id }" @click="onFileRowClick(fi as any)"
+                @contextmenu.stop.prevent="openFileContextMenu($event, fi as any)">
+                <span class="icon"><FileIcon :name="fi.name" :mime-type="fi.mimeType" :size="18" /></span>
+                <button class="nameBtn" type="button" @click.stop="selectFile(fi as any); onView(fi as any)">
+                  {{ fi.name }}
+                </button>
+                <span class="muted">{{ fi.sizeBytes }} bytes</span>
+                <span class="muted">{{ fi.mimeType }}</span>
+              </div>
+            </template>
+            <div class="hr"></div>
           </template>
 
           <div v-if="loadingChildren" class="muted">Loading…</div>
@@ -668,24 +1135,12 @@ function openContentBlankMenu(e: MouseEvent) {
             <div><strong>Subfolders</strong> <span class="muted">({{ (children.folders ?? []).length }})</span></div>
             <div v-if="(children.folders ?? []).length === 0" class="muted">(none)</div>
             <div v-else>
-              <div
-                v-for="f in (children.folders ?? [])"
-                :key="f.id"
-                class="row"
-                style="gap: 10px"
+              <div v-for="f in (children.folders ?? [])" :key="f.id" class="row" style="gap: 10px"
                 @click="selectFolder(f.id)"
-                @contextmenu.stop.prevent="openFolderMenuFromEvent($event, { id: f.id, name: f.name })"
-              >
+                @contextmenu.stop.prevent="openFolderMenuFromEvent($event, { id: f.id, name: f.name })">
                 <span class="icon">📁</span>
                 <span>{{ f.name }}</span>
                 <span class="muted">#{{ f.id }}</span>
-                <div style="flex: 1"></div>
-                <div class="rowActions">
-                  <button @click.stop="onReorderFolder(f.id, 'up')">Up</button>
-                  <button @click.stop="onReorderFolder(f.id, 'down')">Down</button>
-                  <button @click.stop="onRenameFolderAction(f.id, f.name)">Rename</button>
-                  <button class="danger" @click.stop="onDeleteFolderAction(f.id, f.name)">Delete</button>
-                </div>
               </div>
             </div>
 
@@ -694,29 +1149,110 @@ function openContentBlankMenu(e: MouseEvent) {
             <div><strong>Files</strong> <span class="muted">({{ (children.files ?? []).length }})</span></div>
             <div v-if="(children.files ?? []).length === 0" class="muted">(none)</div>
             <div v-else>
-              <div
-                v-for="fi in (children.files ?? [])"
-                :key="fi.id"
-                class="row"
-                style="gap: 10px"
-                :class="{ cut: clipboard?.mode === 'cut' && clipboard?.file.id === fi.id }"
-                @contextmenu.stop.prevent="openFileContextMenu($event, fi)"
-              >
-                <span class="icon">{{ fileTypeIcon(fi.name, fi.mimeType) }}</span>
-                <span>{{ fi.name }}</span>
-                <span class="muted">{{ fi.sizeBytes }} bytes</span>
-                <span class="muted">{{ fi.mimeType }}</span>
-                <div style="flex: 1"></div>
-                <div class="rowActions">
-                  <button @click="onView(fi)">View</button>
-                  <a :href="downloadUrl(fi.id)">Download</a>
-                  <button @click="onCopy(fi)">Copy</button>
-                  <button @click="onCut(fi)">Cut</button>
-                  <button @click="onRename(fi)">Rename</button>
-                  <button class="danger" @click="onDeleteFile(fi)">Delete</button>
+              <template v-if="viewMode === 'tiles'">
+                <div class="fileGrid">
+                  <div v-for="fi in visibleChildrenFiles" :key="fi.id" class="tile"
+                    :class="{ cut: clipboard?.mode === 'cut' && clipboard?.file.id === fi.id }" @click="selectFile(fi)"
+                    @dblclick="onView(fi)" @contextmenu.stop.prevent="openFileContextMenu($event, fi)">
+                    <div class="tileIcon"><FileIcon :name="fi.name" :mime-type="fi.mimeType" :size="28" /></div>
+                    <div class="tileName">{{ fi.name }}</div>
+                    <div class="tileMeta muted">{{ fi.sizeBytes }} bytes</div>
+                  </div>
                 </div>
-              </div>
+              </template>
+              <template v-else-if="viewMode === 'details'">
+                <div class="detailsTable">
+                  <div class="detailsHeader">
+                    <div>Name</div>
+                    <div style="text-align: right">Size</div>
+                    <div>Type</div>
+                  </div>
+                  <div v-for="fi in visibleChildrenFiles" :key="fi.id" class="detailsRow"
+                    :class="{ cut: clipboard?.mode === 'cut' && clipboard?.file.id === fi.id, selected: selectedFile?.id === fi.id }"
+                    @click="onFileRowClick(fi)" @contextmenu.stop.prevent="openFileContextMenu($event, fi)">
+                    <div class="detailsName">
+                      <span class="icon"><FileIcon :name="fi.name" :mime-type="fi.mimeType" :size="18" /></span>
+                      <button class="nameBtn" type="button" @click.stop="selectFile(fi); onView(fi)">
+                        {{ fi.name }}
+                      </button>
+                    </div>
+                    <div class="muted" style="text-align: right">{{ fi.sizeBytes }} bytes</div>
+                    <div class="muted">{{ fi.mimeType }}</div>
+                  </div>
+                </div>
+              </template>
+              <template v-else>
+                <div v-for="fi in visibleChildrenFiles" :key="fi.id" class="row" style="gap: 10px"
+                  :class="{ cut: clipboard?.mode === 'cut' && clipboard?.file.id === fi.id, selected: selectedFile?.id === fi.id }"
+                  @click="onFileRowClick(fi)" @contextmenu.stop.prevent="openFileContextMenu($event, fi)">
+                  <span class="icon"><FileIcon :name="fi.name" :mime-type="fi.mimeType" :size="18" /></span>
+                  <button class="nameBtn" type="button" @click.stop="selectFile(fi); onView(fi)">
+                    {{ fi.name }}
+                  </button>
+                  <span class="muted">{{ fi.sizeBytes }} bytes</span>
+                  <span class="muted">{{ fi.mimeType }}</span>
+                </div>
+              </template>
             </div>
+          </template>
+        </div>
+      </div>
+
+      <div v-if="showDetailsPane || showPreviewPane" class="panel pane">
+        <div class="panelTitle">Pane</div>
+        <div class="list">
+          <div v-if="!selectedFile && selectedId === null" class="card muted">Select a folder or file to see details/preview.</div>
+
+          <template v-else-if="!selectedFile && selectedId !== null">
+            <div v-if="showDetailsPane" class="card">
+              <div style="font-weight: 700; margin-bottom: 8px">Folder details</div>
+              <div class="muted">Name</div>
+              <div style="margin-bottom: 8px">{{ selectedFolderName ?? '(unknown)' }}</div>
+              <div class="muted">Path</div>
+              <div style="margin-bottom: 8px">{{ selectedFolderPathText }}</div>
+              <div class="muted">Items</div>
+              <div style="margin-bottom: 8px">
+                {{ selectedFolderCounts.folderCount }} folders, {{ selectedFolderCounts.fileCount }} files
+              </div>
+              <div class="muted">Id</div>
+              <div style="margin-bottom: 8px">#{{ selectedId }}</div>
+            </div>
+
+            <div v-if="showPreviewPane" class="card">
+              <div style="font-weight: 700; margin-bottom: 8px">Preview</div>
+              <div class="muted">Preview untuk folder belum tersedia.</div>
+            </div>
+          </template>
+
+          <template v-else-if="selectedFile">
+            <div v-if="showDetailsPane" class="card">
+              <div style="font-weight: 700; margin-bottom: 8px">Details</div>
+              <div class="muted">Name</div>
+              <div style="margin-bottom: 8px">{{ selectedFile.name }}</div>
+              <div class="muted">Type</div>
+              <div style="margin-bottom: 8px">{{ selectedFile.mimeType }}</div>
+              <div class="muted">Size</div>
+              <div style="margin-bottom: 8px">{{ selectedFile.sizeBytes }} bytes</div>
+              <div class="muted">Id</div>
+              <div style="margin-bottom: 8px">#{{ selectedFile.id }}</div>
+              <a :href="downloadUrl(selectedFile.id)">Download</a>
+            </div>
+
+            <div v-if="showPreviewPane" class="card">
+              <div style="font-weight: 700; margin-bottom: 8px">Preview</div>
+              <div v-if="previewLoading" class="muted">Loading preview…</div>
+              <div v-else-if="previewError" class="muted">{{ previewError }}</div>
+              <div v-else-if="!previewDataUrl" class="muted">No preview.</div>
+              <iframe v-else-if="previewMime.includes('pdf')" :src="previewDataUrl"
+                style="width: 100%; height: 340px; border: 0; border-radius: 10px" />
+              <img v-else-if="previewMime.startsWith('image/')" :src="previewDataUrl"
+                style="width: 100%; max-height: 340px; object-fit: contain; display: block; border-radius: 10px" />
+              <div v-else class="muted">Preview not supported.</div>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="card muted">Select a folder or file to see details/preview.</div>
           </template>
         </div>
       </div>
@@ -724,45 +1260,42 @@ function openContentBlankMenu(e: MouseEvent) {
 
     <ContextMenu :open="menu.open" :x="menu.x" :y="menu.y" :items="menu.items" @close="closeMenu" />
 
-    <Dialog
-      :open="dialog.open"
-      :mode="dialog.open ? dialog.mode : 'confirm'"
-      :title="dialog.open ? dialog.title : ''"
-      :message="dialog.open ? dialog.message : undefined"
-      :ok-text="dialog.open ? dialog.okText : undefined"
-      :cancel-text="dialog.open ? dialog.cancelText : undefined"
-      :danger="dialog.open ? dialog.danger : false"
+    <Dialog :open="dialog.open" :mode="dialog.open ? dialog.mode : 'confirm'" :title="dialog.open ? dialog.title : ''"
+      :message="dialog.open ? dialog.message : undefined" :ok-text="dialog.open ? dialog.okText : undefined"
+      :cancel-text="dialog.open ? dialog.cancelText : undefined" :danger="dialog.open ? dialog.danger : false"
       :initial-value="dialog.open ? dialog.initialValue : ''"
-      :placeholder="dialog.open ? dialog.placeholder : undefined"
-      @ok="onDialogOk"
-      @cancel="onDialogCancel"
-    />
+      :placeholder="dialog.open ? dialog.placeholder : undefined" :suffix="dialog.open ? dialog.suffix : undefined"
+      @ok="onDialogOk" @cancel="onDialogCancel" />
 
-    <div
-      v-if="viewerOpen"
-      style="position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; padding: 24px"
-      @click="closeViewer"
-    >
-      <div style="width: min(1100px, 95vw); height: min(800px, 90vh); background: white; border-radius: 12px; overflow: hidden" @click.stop>
-        <div class="row" style="cursor: default; border-bottom: 1px solid #e5e7eb">
+    <div v-if="viewerOpen" class="viewerRoot" @click="closeViewer">
+      <div class="viewerPanel" @click.stop>
+        <div class="viewerHeader">
           <strong>{{ viewerTitle }}</strong>
           <span class="muted">{{ viewerMime }}</span>
           <button style="margin-left: auto" @click="closeViewer">Close</button>
         </div>
-        <div style="height: calc(100% - 42px)">
-          <div v-if="!viewerDataUrl" class="card muted">Loading preview…</div>
-          <iframe
-            v-else-if="viewerMime.includes('pdf')"
-            :src="viewerDataUrl"
-            style="width: 100%; height: 100%; border: 0"
-          />
-          <img
-            v-else-if="viewerMime.startsWith('image/')"
-            :src="viewerDataUrl"
-            style="max-width: 100%; max-height: 100%; display: block; margin: 0 auto"
-          />
+        <div class="viewerBody">
+          <div v-if="viewerDataUrl === null" class="card muted">Loading preview…</div>
+          <iframe v-else-if="viewerMime.includes('pdf')" :src="viewerDataUrl" style="width: 100%; height: 100%; border: 0" />
+          <img v-else-if="viewerMime.startsWith('image/')" :src="viewerDataUrl"
+            style="max-width: 100%; max-height: 100%; display: block; margin: 0 auto" />
+          <video v-else-if="viewerMime.startsWith('video/')" :src="viewerDataUrl" controls
+            style="width: 100%; height: 100%; background: black" />
+          <div v-else-if="viewerMime.startsWith('audio/')" style="padding: 18px">
+            <audio :src="viewerDataUrl" controls style="width: 100%" />
+          </div>
           <div v-else class="card muted">
-            Preview not supported for {{ viewerMime }}. Use Download.
+            Preview tidak tersedia untuk tipe ini ({{ viewerMime }}).
+            <div class="muted" style="margin-top: 6px">
+              Untuk Excel/Word/PowerPoint: browser tidak bisa render tanpa konversi di server.
+            </div>
+            <div style="margin-top: 10px">
+              <button v-if="viewerFileId !== null" style="margin-right: 8px"
+                @click="openUrl(downloadUrl(viewerFileId))">
+                Open
+              </button>
+              <a v-if="viewerFileId !== null" :href="downloadUrl(viewerFileId)">Download</a>
+            </div>
           </div>
         </div>
       </div>

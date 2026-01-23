@@ -15,6 +15,20 @@
   --accent: #60a5fa;
 }
 
+:root[data-theme='light'] {
+  /* Explorer-ish light theme */
+  --bg: #f3f5f9;
+  --panel: #ffffff;
+  --panel2: #eef2f7;
+  --border: rgba(17, 24, 39, 0.12);
+  --border2: rgba(17, 24, 39, 0.08);
+  --text: #111827;
+  --muted: rgba(17, 24, 39, 0.6);
+  --hover: rgba(17, 24, 39, 0.04);
+  --selected: rgba(37, 99, 235, 0.16);
+  --accent: #2563eb;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -68,13 +82,52 @@ body {
   display: flex;
   align-items: center;
   gap: 0;
-  padding: 6px 10px;
+  height: 38px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.02);
   min-width: 260px;
   max-width: 55vw;
   overflow: hidden;
+  position: relative;
+}
+
+.crumbs:focus-within {
+  border-color: rgba(96, 165, 250, 0.65);
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.crumbs.editing .crumb,
+.crumbs.editing .crumbStatic {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.addrOverlayBtn {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: transparent;
+  cursor: text;
+}
+
+.addressInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  outline: none;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.addressInput::placeholder {
+  color: rgba(229, 231, 235, 0.55);
 }
 
 .crumbStatic {
@@ -132,6 +185,10 @@ body {
   min-height: 0;
 }
 
+.shell.hasPane {
+  grid-template-columns: 360px 1fr 340px;
+}
+
 .panel {
   background: var(--panel);
   min-height: 0;
@@ -140,6 +197,10 @@ body {
 
 .panel.left {
   border-right: 1px solid var(--border);
+}
+
+.panel.pane {
+  border-left: 1px solid var(--border);
 }
 
 .panelTitle {
@@ -165,6 +226,83 @@ body {
 
 .row.selected {
   background: var(--selected);
+}
+
+.fileGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+  padding: 8px 0;
+}
+
+.tile {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 12px;
+  padding: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tile:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tileIcon {
+  font-size: 28px;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.tileName {
+  font-size: 13px;
+  line-height: 1.2;
+  word-break: break-word;
+  margin-bottom: 6px;
+}
+
+.tileMeta {
+  font-size: 12px;
+}
+
+.detailsTable {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.detailsHeader {
+  display: grid;
+  grid-template-columns: 1fr 140px 180px;
+  gap: 12px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border2);
+}
+
+.detailsRow {
+  display: grid;
+  grid-template-columns: 1fr 140px 180px;
+  gap: 12px;
+  padding: 8px 10px;
+}
+
+.detailsRow:hover {
+  background: var(--hover);
+}
+
+.detailsName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .row.cut {
@@ -200,14 +338,31 @@ body {
 }
 
 .icon {
-  width: 18px;
-  text-align: center;
+  width: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--text);
 }
 
 .muted {
   color: var(--muted);
   font-size: 12px;
+}
+
+.nameBtn {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.nameBtn:hover {
+  text-decoration: underline;
+  text-decoration-color: rgba(96, 165, 250, 0.7);
 }
 
 .list {
@@ -265,6 +420,17 @@ button.danger:hover {
   background: rgba(248, 113, 113, 0.08);
 }
 
+.fileInput {
+  display: none;
+}
+
+.filePickName {
+  max-width: 320px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 a {
   color: var(--accent);
   text-decoration: none;
@@ -272,4 +438,41 @@ a {
 
 a:hover {
   text-decoration: underline;
+}
+
+.viewerRoot {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 9000;
+}
+
+.viewerPanel {
+  width: min(1100px, 95vw);
+  height: min(800px, 90vh);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6);
+}
+
+.viewerHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border2);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.viewerBody {
+  height: calc(100% - 44px);
+  padding: 10px;
+  box-sizing: border-box;
 }

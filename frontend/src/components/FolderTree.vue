@@ -32,17 +32,8 @@ const visibleNodes = computed(() => {
 
 <template>
   <div>
-    <FolderTreeNode
-      v-for="n in visibleNodes"
-      :key="n.id"
-      :node="n"
-      :depth="0"
-      :open-ids="openIds"
-      :selected-id="selectedId"
-      :filter-text="filterText"
-      @toggle="emit('toggle', $event)"
-      @select="emit('select', $event)"
-      @context="emit('context', $event)"
-    />
+    <FolderTreeNode v-for="n in visibleNodes" :key="n.id" :node="n" :depth="0" :open-ids="openIds"
+      :selected-id="selectedId" :filter-text="filterText" @toggle="emit('toggle', $event)"
+      @select="emit('select', $event)" @context="emit('context', $event)" />
   </div>
 </template>

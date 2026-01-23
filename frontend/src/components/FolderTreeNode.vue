@@ -50,18 +50,9 @@ function onContextMenu(e: MouseEvent) {
 
 <template>
   <div v-if="isVisible">
-    <div
-      class="row"
-      :class="{ selected: selectedId === node.id }"
-      :style="{ paddingLeft: 10 + depth * 16 + 'px' }"
-      @click="onSelect"
-      @contextmenu="onContextMenu"
-    >
-      <span
-        class="disclosure"
-        @click="onToggle"
-        :title="hasChildren ? (isOpen ? 'Collapse' : 'Expand') : ''"
-      >
+    <div class="row" :class="{ selected: selectedId === node.id }" :style="{ paddingLeft: 10 + depth * 16 + 'px' }"
+      @click="onSelect" @contextmenu="onContextMenu">
+      <span class="disclosure" @click="onToggle" :title="hasChildren ? (isOpen ? 'Collapse' : 'Expand') : ''">
         <span v-if="hasChildren">{{ isOpen ? '▾' : '▸' }}</span>
         <span v-else class="muted">•</span>
       </span>
@@ -70,17 +61,9 @@ function onContextMenu(e: MouseEvent) {
     </div>
 
     <div v-if="hasChildren && isOpen">
-      <FolderTreeNode
-        v-for="c in node.children"
-        :key="c.id"
-        :node="c"
-        :depth="depth + 1"
-        :open-ids="openIds"
-        :selected-id="selectedId"
-        :filter-text="filterText"
-        @toggle="$emit('toggle', $event)"
-        @select="$emit('select', $event)"
-      />
+      <FolderTreeNode v-for="c in node.children" :key="c.id" :node="c" :depth="depth + 1" :open-ids="openIds"
+        :selected-id="selectedId" :filter-text="filterText" @toggle="$emit('toggle', $event)"
+        @select="$emit('select', $event)" />
     </div>
   </div>
 </template>
