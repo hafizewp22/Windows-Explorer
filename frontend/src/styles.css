@@ -1,0 +1,275 @@
+:root {
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, "Noto Sans", "Liberation Sans", sans-serif;
+  color: var(--text);
+
+  /* Explorer-ish dark theme */
+  --bg: #0f1115;
+  --panel: #141821;
+  --panel2: #10131a;
+  --border: rgba(255, 255, 255, 0.08);
+  --border2: rgba(255, 255, 255, 0.06);
+  --text: #e5e7eb;
+  --muted: rgba(229, 231, 235, 0.65);
+  --hover: rgba(255, 255, 255, 0.05);
+  --selected: rgba(59, 130, 246, 0.22);
+  --accent: #60a5fa;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+}
+
+.app {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  background: var(--panel2);
+  border-bottom: 1px solid var(--border);
+}
+
+.commandBar {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+}
+
+.cmdGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cmdDivider {
+  width: 1px;
+  height: 28px;
+  background: var(--border);
+}
+
+.cmdBtn {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+.cmdBtn:hover:enabled {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  min-width: 260px;
+  max-width: 55vw;
+  overflow: hidden;
+}
+
+.crumbStatic {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.crumb {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.crumb:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.crumbSep {
+  display: inline-block;
+  margin: 0 6px 0 0;
+  color: var(--muted);
+}
+
+.searchWrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.searchInput {
+  width: 320px;
+  max-width: 36vw;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text);
+  outline: none;
+}
+
+.searchInput:focus {
+  border-color: rgba(96, 165, 250, 0.65);
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.18);
+}
+
+.shell {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 0;
+  min-height: 0;
+}
+
+.panel {
+  background: var(--panel);
+  min-height: 0;
+  overflow: auto;
+}
+
+.panel.left {
+  border-right: 1px solid var(--border);
+}
+
+.panelTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+.row.selected {
+  background: var(--selected);
+}
+
+.row.cut {
+  opacity: 0.55;
+}
+
+.rowActions {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.row:hover .rowActions,
+.row.selected .rowActions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.disclosure {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+}
+
+.disclosure:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.icon {
+  width: 18px;
+  text-align: center;
+  color: var(--text);
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.list {
+  padding: 8px;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  margin: 8px;
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.hr {
+  height: 1px;
+  background: var(--border2);
+  margin: 8px 0;
+}
+
+.input {
+  width: calc(100% - 24px);
+  margin: 8px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text);
+}
+
+button {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+button.danger {
+  border-color: rgba(248, 113, 113, 0.35);
+  color: rgb(248 113 113);
+}
+
+button.danger:hover {
+  background: rgba(248, 113, 113, 0.08);
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}

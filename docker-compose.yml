@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: windows-explorer-postgres
+    environment:
+      POSTGRES_DB: windows_explorer
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql/migrations:/docker-entrypoint-initdb.d/01_migrations:ro
+      - ./sql/seed:/docker-entrypoint-initdb.d/02_seed:ro
+
+volumes:
+  postgres_data:
