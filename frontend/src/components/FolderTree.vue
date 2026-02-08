@@ -8,12 +8,19 @@ const props = defineProps<{
   openIds: Set<number>
   selectedId: number | null
   filterText: string
+  currentUserId?: number | null
+  dragActive?: boolean
+  dragOverFolderId?: number | null
 }>()
 
 const emit = defineEmits<{
   (e: 'toggle', id: number): void
   (e: 'select', id: number): void
   (e: 'context', payload: { id: number; name: string; x: number; y: number }): void
+  (e: 'drop', payload: { id: number; ev: DragEvent }): void
+  (e: 'dragenter', payload: { id: number }): void
+  (e: 'dragstart', payload: { id: number; ev: DragEvent }): void
+  (e: 'dragend'): void
 }>()
 
 function matches(node: FolderNode, q: string): boolean {
@@ -33,7 +40,9 @@ const visibleNodes = computed(() => {
 <template>
   <div>
     <FolderTreeNode v-for="n in visibleNodes" :key="n.id" :node="n" :depth="0" :open-ids="openIds"
-      :selected-id="selectedId" :filter-text="filterText" @toggle="emit('toggle', $event)"
-      @select="emit('select', $event)" @context="emit('context', $event)" />
+      :selected-id="selectedId" :filter-text="filterText" :current-user-id="currentUserId" :drag-active="dragActive" :drag-over-folder-id="dragOverFolderId"
+      @toggle="emit('toggle', $event)" @select="emit('select', $event)" @context="emit('context', $event)"
+      @drop="emit('drop', $event)" @dragenter="emit('dragenter', $event)" @dragstart="emit('dragstart', $event)"
+      @dragend="emit('dragend')" />
   </div>
 </template>

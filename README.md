@@ -17,6 +17,10 @@ A small web app that mimics Windows Explorer behavior:
 
 ## Quick start
 
+### Option: Run backend in Docker
+
+Docker is optional and only needed if you want to containerize Postgres/backend.
+
 ### 1) Start PostgreSQL (no Docker)
 
 Prereqs:
@@ -40,15 +44,22 @@ If your local Postgres uses different credentials/port, adjust the parameters.
 
 ### 2) Run backend
 
-```bash
+```powershell
 cd backend
 # copy env
-cp .env.example .env
+Copy-Item .env.example .env
 # run
-go run ./cmd/server
+go run .
 ```
 
 Backend runs on `http://localhost:8080`.
+
+### Office preview (Word/Excel/PowerPoint)
+
+Office preview is handled client-side:
+- Word (`.docx`) → HTML preview (best-effort)
+- Excel (`.xlsx`) → table preview (best-effort)
+- PowerPoint (`.pptx`) → fallback text/image extraction (best-effort)
 
 ### 3) Run frontend
 

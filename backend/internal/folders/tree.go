@@ -15,7 +15,7 @@ func BuildTree(all []Folder) []FolderNode {
 	var build func(f Folder) FolderNode
 	build = func(f Folder) FolderNode {
 		kids := childrenByParent[f.ID]
-		node := FolderNode{ID: f.ID, Name: f.Name, Children: make([]FolderNode, 0)}
+		node := FolderNode{ID: f.ID, Name: f.Name, OwnerID: f.OwnerID, Color: f.Color, Children: make([]FolderNode, 0)}
 		if len(kids) == 0 {
 			return node
 		}

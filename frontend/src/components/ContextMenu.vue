@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { nextTick } from 'vue'
+
 export type ContextMenuItem =
     | {
         type?: 'item'
@@ -9,6 +11,14 @@ export type ContextMenuItem =
         onClick: () => void | Promise<void>
     }
     | { type: 'separator' }
+    | {
+        type: 'color-palette'
+        label?: string
+        colors: string[]
+        value?: string | null
+        allowClear?: boolean
+        onPick: (color: string | null) => void | Promise<void>
+    }
 
 const props = defineProps<{
     open: boolean
@@ -23,12 +33,20 @@ const emit = defineEmits<{
 
 async function onItemClick(item: ContextMenuItem) {
     if (item.type === 'separator') return
+    if (item.type === 'color-palette') return
     if (item.disabled) return
-    try {
-        await item.onClick()
-    } finally {
-        emit('close')
-    }
+
+    // Close first so the menu disappears even if the action opens an async dialog.
+    emit('close')
+    await nextTick()
+    await item.onClick()
+}
+
+async function onPickColor(item: Extract<ContextMenuItem, { type: 'color-palette' }>, color: string | null) {
+    // Close first so the menu disappears even if the action triggers async work.
+    emit('close')
+    await nextTick()
+    await item.onPick(color)
 }
 </script>
 
@@ -39,6 +57,21 @@ async function onItemClick(item: ContextMenuItem) {
             <div class="cmMenu" :style="{ left: x + 'px', top: y + 'px' }" @pointerdown.stop>
                 <template v-for="(it, idx) in items" :key="idx">
                     <div v-if="it.type === 'separator'" class="cmSep" />
+                    <div v-else-if="it.type === 'color-palette'" class="cmPalette">
+                        <div v-if="it.label" class="cmPaletteLabel">{{ it.label }}</div>
+                        <div class="cmPaletteGrid">
+                            <button v-if="it.allowClear" type="button" class="cmSwatch cmSwatchClear"
+                                :class="{ selected: !it.value }" title="No color"
+                                @click="onPickColor(it, null)">
+                                <span class="cmSwatchX">×</span>
+                            </button>
+                            <button v-for="c in it.colors" :key="c" type="button" class="cmSwatch"
+                                :style="{ background: c }" :class="{ selected: (it.value ?? null) === c }"
+                                @click="onPickColor(it, c)">
+                                <span v-if="(it.value ?? null) === c" class="cmSwatchCheck">✓</span>
+                            </button>
+                        </div>
+                    </div>
                     <button v-else class="cmItem" :class="{ danger: it.danger }" :disabled="it.disabled" type="button"
                         @click="onItemClick(it)">
                         <span class="cmLabel">{{ it.label }}</span>
@@ -105,6 +138,63 @@ async function onItemClick(item: ContextMenuItem) {
     height: 1px;
     background: var(--border2);
     margin: 6px 6px;
+}
+
+.cmPalette {
+    padding: 8px 8px 10px 8px;
+    border-radius: 10px;
+}
+
+.cmPaletteLabel {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 8px;
+}
+
+.cmPaletteGrid {
+    display: grid;
+    grid-template-columns: repeat(8, 22px);
+    gap: 8px;
+}
+
+.cmSwatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: transparent;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    padding: 0;
+}
+
+.cmSwatch:hover {
+    filter: brightness(1.06);
+}
+
+.cmSwatch.selected {
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.7);
+    border-color: rgba(96, 165, 250, 0.55);
+}
+
+.cmSwatchCheck {
+    font-size: 14px;
+    line-height: 1;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.cmSwatchClear {
+    background: transparent;
+    border: 1px dashed rgba(255, 255, 255, 0.22);
+    color: var(--muted);
+}
+
+.cmSwatchX {
+    font-size: 16px;
+    line-height: 1;
 }
 
 .cmLabel {

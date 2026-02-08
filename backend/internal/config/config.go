@@ -13,6 +13,8 @@ type Config struct {
 	Port             string
 	DatabaseURL      string
 	CORSAllowOrigins []string
+	JWTSecret        string
+	JWTTTLHours      int
 }
 
 func Load() (Config, error) {
@@ -33,9 +35,33 @@ func Load() (Config, error) {
 		// Default to '*' for local development to avoid common localhost/127.0.0.1/port mismatches.
 		// In production, set CORS_ALLOW_ORIGINS explicitly.
 		CORSAllowOrigins: splitCSV(getEnv("CORS_ALLOW_ORIGINS", "*")),
+		// In production, set a strong secret.
+		JWTSecret:   getEnv("JWT_SECRET", "dev-secret-change-me"),
+		JWTTTLHours: envInt(getEnv("JWT_TTL_HOURS", "168"), 168),
 	}
 
 	return cfg, nil
+}
+
+func envInt(raw string, fallback int) int {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fallback
+	}
+	v := 0
+	for _, ch := range raw {
+		if ch < '0' || ch > '9' {
+			return fallback
+		}
+		v = v*10 + int(ch-'0')
+		if v > 24*365*10 {
+			return fallback
+		}
+	}
+	if v <= 0 {
+		return fallback
+	}
+	return v
 }
 
 func buildDatabaseURLFromParts() (string, error) {

@@ -13,5 +13,29 @@ services:
       - ./sql/migrations:/docker-entrypoint-initdb.d/01_migrations:ro
       - ./sql/seed:/docker-entrypoint-initdb.d/02_seed:ro
 
+  backend:
+    build:
+      context: ./backend
+    container_name: windows-explorer-backend
+    depends_on:
+      - postgres
+    environment:
+      PORT: "8080"
+      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/windows_explorer?sslmode=disable"
+      CORS_ALLOW_ORIGINS: "*"
+      # Upload size limit (bytes). Increase for large folder/ZIP uploads.
+      # 512MB
+      MAX_UPLOAD_BYTES: "536870912"
+      # Maximum total uncompressed size when extracting ZIP uploads.
+      # 2GB
+      MAX_ZIP_UNPACK_BYTES: "2147483648"
+      # IMPORTANT: set this in your environment for production
+      JWT_SECRET: "dev-secret-change-me"
+      JWT_TTL_HOURS: "168"
+      # LibreOffice path inside container
+      SOFFICE_PATH: "/usr/bin/soffice"
+    ports:
+      - "8080:8080"
+
 volumes:
   postgres_data:

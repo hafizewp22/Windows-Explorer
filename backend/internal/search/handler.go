@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/labstack/echo/v4"
+
+	"windows-explorer-backend/internal/auth"
 )
 
 type Service interface {
@@ -21,6 +23,10 @@ func NewHandler(svc *ServiceImpl) *Handler {
 }
 
 func (h *Handler) Search(c echo.Context) error {
+	uid, ok := auth.UserIDFromContext(c)
+	if !ok {
+		return c.JSON(http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
+	}
 	q := strings.TrimSpace(c.QueryParam("q"))
 	if q == "" {
 		return c.JSON(http.StatusOK, map[string]any{"folders": []any{}, "files": []any{}})
@@ -33,7 +39,7 @@ func (h *Handler) Search(c echo.Context) error {
 		}
 	}
 
-	resp, err := h.svc.Search(c.Request().Context(), q, limit)
+	resp, err := h.svc.SearchForUser(c.Request().Context(), q, limit, uid)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
